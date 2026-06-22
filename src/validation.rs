@@ -225,33 +225,59 @@ fn validate_allowed_tools(value: &Value) -> Vec<ValidationError> {
         Value::String(tools) => {
             if tools.trim().is_empty() {
                 errors.push(ValidationError::EmptyField("allowed-tools".to_string()));
-            }
-            if tools.contains(',') {
-                errors.push(ValidationError::InvalidToolSpec {
-                    spec: tools.clone(),
-                    reason: "tools must be space-delimited, not comma-delimited".to_string(),
-                });
-            }
-
-            for tool in tools.split_whitespace() {
-                if let Some(reason) = validate_tool_spec(tool) {
-                    errors.push(ValidationError::InvalidToolSpec {
-                        spec: tool.to_string(),
-                        reason,
-                    });
-                }
+            } else {
+                errors.extend(validate_tool_specs(
+                    tools,
+                    "tools must be space-delimited, not comma-delimited",
+                ));
             }
         }
         Value::Sequence(seq) => {
             // Accept arrays for backward compatibility.
             for (i, item) in seq.iter().enumerate() {
-                if !matches!(item, Value::String(_)) {
-                    errors.push(ValidationError::InvalidToolArrayItem { index: i });
+                match item {
+                    Value::String(tool) => {
+                        errors.extend(validate_tool_specs(
+                            tool,
+                            "array items must not contain comma-delimited tool lists",
+                        ));
+                    }
+                    _ => errors.push(ValidationError::InvalidToolArrayItem { index: i }),
                 }
             }
         }
         _ => {
             errors.push(ValidationError::InvalidToolsType);
+        }
+    }
+
+    errors
+}
+
+fn validate_tool_specs(tools: &str, comma_reason: &str) -> Vec<ValidationError> {
+    let mut errors = Vec::new();
+
+    if tools.trim().is_empty() {
+        errors.push(ValidationError::InvalidToolSpec {
+            spec: tools.to_string(),
+            reason: "tool spec cannot be empty".to_string(),
+        });
+        return errors;
+    }
+
+    if tools.contains(',') {
+        errors.push(ValidationError::InvalidToolSpec {
+            spec: tools.to_string(),
+            reason: comma_reason.to_string(),
+        });
+    }
+
+    for tool in tools.split_whitespace() {
+        if let Some(reason) = validate_tool_spec(tool) {
+            errors.push(ValidationError::InvalidToolSpec {
+                spec: tool.to_string(),
+                reason,
+            });
         }
     }
 
@@ -399,6 +425,30 @@ mod tests {
         );
         let errors = validate_metadata(&metadata, None);
         assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn test_validate_allowed_tools_array_validates_specs() {
+        let mut metadata = base_metadata();
+        metadata.insert(
+            "allowed-tools".to_string(),
+            Value::Sequence(vec![
+                Value::String("Bash(git:*".to_string()),
+                Value::String("Read,Write".to_string()),
+                Value::String(String::new()),
+            ]),
+        );
+        let errors = validate_metadata(&metadata, None);
+
+        assert!(errors.iter().any(
+            |e| matches!(e, ValidationError::InvalidToolSpec { reason, .. } if reason.contains("unbalanced"))
+        ));
+        assert!(errors.iter().any(
+            |e| matches!(e, ValidationError::InvalidToolSpec { reason, .. } if reason.contains("comma-delimited"))
+        ));
+        assert!(errors.iter().any(
+            |e| matches!(e, ValidationError::InvalidToolSpec { reason, .. } if reason.contains("empty"))
+        ));
     }
 
     #[test]
