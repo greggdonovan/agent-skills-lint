@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Character length limits now work correctly for non-ASCII text (Japanese, Cyrillic, etc.)
 - `fix_skill` no longer reads the file twice (uses already-loaded content)
 - Metadata normalization only sets `changed` flag when content actually changes
+- Array-form `allowed-tools` entries now validate empty, comma-delimited, and
+  unbalanced tool specs like string-form entries
 
 ## [0.1.4] - 2025-01-15
 
